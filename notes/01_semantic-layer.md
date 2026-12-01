@@ -14,7 +14,7 @@
 ## 1. 왜 필요한가
 
 "매출", "고객", "활성 사용자" 같은 말은 회사마다, 부서마다 뜻이 다르다.
-사람에게도 AI에게도 **"우리 회사에서 이 말은 이 데이터를 이렇게 계산한 것"**이라고 정의해 줄 곳이 필요하다. 그 역할을 하는 것이 시맨틱 레이어다.
+사람에게도 AI에게도 "**우리 회사에서 이 말은 이 데이터를 이렇게 계산한 것**"이라고 정의해 줄 곳이 필요하다. 그 역할을 하는 것이 `시맨틱 레이어`다.
 
 ## 2. 구조
 
@@ -26,9 +26,6 @@ Semantic Layer
 │   └── Measures    → "어떤 숫자를 어떻게 집계할 것인가?"
 └── Metrics         → 위 요소들을 조합한 "비즈니스 지표"
 ```
-
-> **버전 주의 (2026-10 확인)**: 최신 dbt YAML 스펙에서는 Measure가 deprecated되고, `type: simple` metric(`agg` + `expr`)으로 대체되었다. 개념("어떤 숫자를 어떻게 집계할지")은 같고, 쓰는 위치가 바뀌었다.
-> 참고: dbt Docs의 Measures 문서, Migrate to the latest YAML spec 문서
 
 ## 3. Semantic Model: Entity · Dimension · Measure
 
