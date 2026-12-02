@@ -15,8 +15,8 @@ AI 에이전트가 복잡한 데이터베이스와 비즈니스 용어를 올바
 | # | 핵심 역할 | 노트 | 주요 내용 |
 | --- | --- | --- | --- |
 | 01 | 에이전트 구조, 컨텍스트 설계 | [LLM과 AI 에이전트](./notes/01_llm-and-agents.md) | LLM 원리, 에이전트 구조, Function Calling, 에이전틱 RAG, 컨텍스트 엔지니어링 |
-| 02 | 지시 구조화, 환각 제어 | [프롬프트 엔지니어링](./notes/02_prompt-engineering.md) | 명확한 지시, XML 태그, 단계별 사고, 환각 줄이기 |
-| 03 | 비즈니스 용어·지표 정의 | [시맨틱 레이어](./notes/03_semantic-layer.md) | 비즈니스 용어와 계산식 표준화, dbt YAML 예시 |
+| 02 | 지시 구조화, 환각 제어 | [프롬프트 엔지니어링](./notes/02_prompt-engineering.md) | 기본 구조와 구성 순서, 규칙 |
+| 03 | 비즈니스 용어·지표 정의 | [시맨틱 레이어](./notes/03_semantic-layer.md) | Entity·Dimension·Measure 구조, Metric 타입, dbt YAML 예시 |
 | 04 | DB 연동, SQL·결과 검증 | [데이터베이스 에이전트](./notes/04_database-agent.md) | CSV·SQL·Function Calling 에이전트 실습 및 결과 검증 |
 
 > [!NOTE]
