@@ -1,56 +1,194 @@
-# 04. 데이터베이스 에이전트: 결과를 검증하는 관점으로 보기
+# 04. 데이터 분석 에이전트 실습: 결과와 지표 검증하기
 
-> DeepLearning.AI 강의 실습을 따라 하며, 에이전트가 낸 답이 맞는지 검증하는 관점으로 정리한 학습 노트입니다.
+> CSV·SQL·Function Calling 기반 데이터 분석 에이전트 실습 기록입니다. 에이전트가 낸 숫자가 맞는지 검증하는 관점에 초점을 맞췄습니다.
 > 참고: [Building Your Own Database Agent (DeepLearning.AI × Microsoft)](https://www.deeplearning.ai/short-courses/building-your-own-database-agent/)
-> 실습 코드와 실행 로그 전문은 강의에 있어, 여기서는 요약과 내 관찰만 남겼습니다.
-
-## 핵심 요약
-
-1. 에이전트는 질문을 코드나 SQL로 바꾸는 일은 잘하지만, **그 숫자가 비즈니스적으로 말이 되는지는 판단하지 못한다.**
-2. **스키마는 구조만 알려주고 의미는 알려주지 않는다.** 이 빈틈을 채우는 것이 시맨틱 레이어다.
-3. 에이전트의 자기 점검(교차 계산, 쿼리 체커)은 계산 실수나 문법만 잡는다. **지표와 데이터 문제는 사람이 정답(Gold SQL)과 비교해 검증해야 한다.**
 
 ---
 
-## 실습 개요
-
-| 강의 | 데이터 | 에이전트가 쓰는 것 |
-| --- | --- | --- |
-| Interacting with a CSV Data | 미국 주별 COVID-19 통계 CSV (20,780행 × 41열) | pandas 코드 |
-| Connecting to a SQL Database | 같은 데이터를 SQLite DB로 옮긴 것 | SQL |
-| Azure OpenAI Function Calling Feature | 같은 DB + 미리 만든 조회 함수 2개 | 함수 호출 |
+> [!IMPORTANT]
+> ### 핵심 요약
+> 1. 에이전트는 질문을 코드나 SQL로 바꾸는 일은 잘하지만, **숫자가 비즈니스적으로 말이 되는지는 판단하지 못한다.**
+> 2. **스키마는 구조만 알려주고 의미는 알려주지 않는다.** 의미 정의(시맨틱 레이어) 없이 직접 조회·실행을 맡기면 지표·데이터 해석 오류가 생긴다.
+> 3. 교차 계산이나 쿼리 체커 같은 자기 점검은 계산 실수나 문법만 잡는다. **지표와 데이터 검증은 사람이 원본 데이터나 정답(Gold SQL)으로 해야 한다.**
 
 ---
 
-## 1. CSV 에이전트
+## 0. 들어가며: 왜 외부 데이터와 도구가 필요한가
 
-**설정**: 질문 앞뒤에 규칙을 붙였다.
-- 앞: 답하기 전에 컬럼 목록부터 확인할 것
-- 뒤: 두 가지 방법으로 계산해 비교할 것, 모르면 모른다고 할 것, 지어내지 말 것, 사용한 컬럼을 설명에 적을 것
-- 질문: "2020년 7월 텍사스와 전국의 입원 환자 수는? `hospitalizedIncrease` 컬럼을 사용해."
+LLM 자체의 학습 데이터만으로는 우리 데이터와 지표를 알 수 없기 때문에 외부 지식을 연결해야 한다.
 
-**결과**: 텍사스 **0**, 전국 **63,105**. 두 방법의 결과가 같았다.
+- **생성형 AI:** AI → ML → DL을 거쳐 한 모델로 여러 작업과 데이터 형식을 다루고 자연어로 소통하는 모델이다.
+- **LLM 지식 확장:** 외부 자료를 검색해 입력에 넣는 **RAG**, 모델에 추가 학습을 하는 **Fine-tuning**이 있다.
+- **에이전트 흐름:** 매번 바뀌는 수치를 모델에 외우게 할 수 없으므로, **1·2번에서는 LLM이 코드·SQL을 직접 짜서** 조회해 보고, **3번에서는 자유도를 줄여 미리 만든 함수만 호출**하게 했다.
 
-**내 관찰**
+---
 
-- 두 방법이 같은 데이터를 쓰기 때문에, 교차 계산은 **계산 실수만** 잡는다.
-- 텍사스처럼 큰 주의 한 달 신규 입원이 0이라는 건 상식적으로 이상하다. 실습 코드는 데이터를 불러올 때 `fillna(0)`으로 빈칸을 0으로 채웠다. 그래서 **'보고하지 않음'이 '0명'으로 바뀌었을 가능성**이 있다. (원본 데이터로는 확인하지 않았다.)
-- 질문에 "`hospitalizedIncrease`를 써라"라는 한 줄을 넣으니 컬럼 선택이 정확해졌다. **시맨틱 레이어가 하는 일의 축소판**이라고 느꼈다.
+## 1. CSV 에이전트 (pandas 코드 실행)
 
-**틀린 답의 원인을 나누는 표**
+### 구조
+- **입력 데이터:** 미국 주별 COVID-19 통계 CSV(`all-states-history.csv`, 20,780행 × 41열). 적재 시 `fillna(0)` 적용.
+- **에이전트·도구:** `gpt-4-1106` + `python_repl_ast`(pandas 실행 도구 1개), ReAct 루프.
+- **질문:** `"2020년 7월 텍사스와 전국의 입원 환자 수는? hospitalizedIncrease 컬럼을 사용해."`
+- **지시 규칙:**
+  - 앞(`PREFIX`): 답하기 전 컬럼 목록부터 확인할 것.
+  - 뒤(`SUFFIX`): 두 가지 방법으로 계산해 비교할 것, 모르면 모른다고 할 것, 지어내지 말 것, `Explanation:`에 사용 컬럼을 적을 것.
 
-| 유형 | 징후 | 무엇을 확인하나 |
-| --- | --- | --- |
-| 형식 | 답 없이 에러로 멈춤 | 실행 로그 |
-| 입력 | 답이 질문 일부만 다룸 | 에이전트가 실제로 받은 질문 |
-| 지표 | 엉뚱한 컬럼을 씀 | 어떤 컬럼을 써야 하는지 맥락 추가 |
-| 데이터 | 계산은 맞는데 숫자가 상식에 안 맞음 | 원본 데이터, 보고 방식 |
+<details>
+<summary>CSV 에이전트 코드 및 실행 로그 보기</summary>
 
-## 2. SQL 에이전트
+```python
+import os
+import pandas as pd
+from langchain_openai import AzureChatOpenAI
+from langchain_experimental.agents.agent_toolkits import create_pandas_dataframe_agent
 
-**에이전트가 한 일 (6번의 루프)**: 테이블 목록 확인 → 스키마 확인 → 쿼리 점검 → 실행 → (전국 기준으로) 점검 → 실행
+model = AzureChatOpenAI(
+    openai_api_version="2023-05-15",
+    azure_deployment="gpt-4-1106",
+    azure_endpoint=os.getenv("AZURE_OPENAI_ENDPOINT"),
+)
 
-에이전트가 실행한 SQL:
+# 주의: fillna(0)은 결측과 실제 0을 구분하기 어렵게 만든다.
+df = pd.read_csv("./data/all-states-history.csv").fillna(value=0)
+
+agent = create_pandas_dataframe_agent(
+    llm=model,
+    df=df,
+    verbose=True,
+    handle_parsing_errors=True,
+    allow_dangerous_code=True,
+)
+
+CSV_PROMPT_PREFIX = """
+First set the pandas display options to show all the columns,
+get the column names, then answer the question.
+"""
+
+CSV_PROMPT_SUFFIX = """
+- **ALWAYS** before giving the Final Answer, try another method.
+Then reflect on the answers of the two methods you did and ask yourself
+if it answers correctly the original question.
+- If you are not sure, try another method.
+- If the methods tried do not give the same result, reflect and
+try again until you have two methods that have the same result.
+- If you still cannot arrive to a consistent result, say that
+you are not sure of the answer.
+- If you are sure of the correct answer, create a beautiful
+and thorough response using Markdown.
+- **DO NOT MAKE UP AN ANSWER OR USE PRIOR KNOWLEDGE,
+ONLY USE THE RESULTS OF THE CALCULATIONS YOU HAVE DONE**.
+- **ALWAYS**, as part of your "Final Answer", explain how you got
+to the answer on a section that starts with: "\n\nExplanation:\n".
+In the explanation, mention the column names that you used to get
+to the final answer.
+"""
+
+QUESTION = (
+    "How many patients were hospitalized during July 2020 "
+    "in Texas, and nationwide as the total of all states? "
+    "Use the hospitalizedIncrease column."
+)
+
+agent.invoke(CSV_PROMPT_PREFIX + QUESTION + CSV_PROMPT_SUFFIX)
+```
+
+```text
+> Entering new AgentExecutor chain...
+Action: python_repl_ast
+Action Input:
+import pandas as pd
+pd.set_option('display.max_columns', None)
+df.columns
+Observation: Index(['date', 'state', 'death', ..., 'hospitalizedIncrease', ...], dtype='object')
+
+... (2가지 방식 계산 및 재시도 로그 생략) ...
+Observation: (0, 63105)
+
+Final Answer:
+- Texas Hospitalizations in July 2020: 0
+- Nationwide Hospitalizations in July 2020: 63105
+> Finished chain.
+```
+
+</details>
+
+### 결과 및 검증
+- **결과:** 텍사스 **0**, 전국 **63,105** (두 방법 동일). 중간에 `"is not a valid tool"` 오류가 몇 번 났지만 재시도로 해결했다.
+- **교차 계산의 한계:** 같은 데이터를 쓰면 계산 실수만 잡을 뿐, 데이터 자체의 구멍은 못 잡는다.
+- **`Texas = 0` 의심:** 큰 주의 한 달 신규 입원이 `0`인 점은 부자연스럽다. `fillna(0)` 때문에 **미보고(결측)와 실제 `0`이 섞였을 가능성**이 있다(원본 CSV 미확인).
+- **컬럼 지정 효과:** 질문에 컬럼명을 직접 적자 선택 정확도가 올라갔다. 시맨틱 레이어의 축소판이다.
+- **검증 습관:**
+  1. 에이전트가 실제로 받은 질문(`input`)부터 확인한다.
+  2. 오답 원인을 **형식**(에러/로그) / **입력**(질문 누락) / **지표**(잘못된 컬럼) / **데이터**(상식 밖 숫자·전처리)로 나눈다.
+
+---
+
+## 2. SQL 에이전트 (SQL 쿼리 실행)
+
+### 구조
+- **입력 데이터:** CSV와 동일한 데이터의 SQLite DB(`test.db`, `all_states_history` 테이블).
+- **에이전트·도구:** `gpt-4-1106` + `sql_db` 도구 4개(`list_tables`, `schema`, `query_checker`, `query`).
+- **질문:** 2020년 10월 뉴욕과 전국의 `hospitalizedIncrease` 합계.
+- **지시 규칙:** 읽기 전용(`INSERT`/`UPDATE`/`DELETE`/`DROP` 금지), `SELECT *` 지양, `top_k`(30) 제한, 쿼리 점검, `Explanation:`에 SQL 남기기.
+
+<details>
+<summary>SQL 에이전트 코드 및 실행 로그 보기</summary>
+
+```python
+import os
+import pandas as pd
+from sqlalchemy import create_engine
+from langchain_openai import AzureChatOpenAI
+from langchain.sql_database import SQLDatabase
+from langchain.agents.agent_toolkits import SQLDatabaseToolkit
+from langchain.agents import create_sql_agent
+
+database_file_path = "./db/test.db"
+engine = create_engine(f"sqlite:///{database_file_path}")
+df = pd.read_csv("./data/all-states-history.csv").fillna(value=0)
+df.to_sql("all_states_history", con=engine, if_exists="replace", index=False)
+
+llm = AzureChatOpenAI(
+    openai_api_version="2023-05-15",
+    azure_deployment="gpt-4-1106",
+    azure_endpoint=os.getenv("AZURE_OPENAI_ENDPOINT"),
+    temperature=0,
+    max_tokens=500,
+)
+db = SQLDatabase.from_uri(f"sqlite:///{database_file_path}")
+toolkit = SQLDatabaseToolkit(db=db, llm=llm)
+
+agent_executor_SQL = create_sql_agent(
+    prefix=MSSQL_AGENT_PREFIX,
+    format_instructions=MSSQL_AGENT_FORMAT_INSTRUCTIONS,
+    llm=llm,
+    toolkit=toolkit,
+    top_k=30,
+    verbose=True,
+)
+
+QUESTION = """How many patients were hospitalized during October 2020
+in New York, and nationwide as the total of all states?
+Use the hospitalizedIncrease column
+"""
+agent_executor_SQL.invoke(QUESTION)
+```
+
+```text
+> Entering new AgentExecutor chain...
+Action: sql_db_list_tables -> all_states_history 외 11개 테이블
+Action: sql_db_schema -> all_states_history (41개 컬럼 + 샘플 3행)
+Action: sql_db_query_checker -> SELECT SUM(hospitalizedIncrease) AS total_hospitalized_ny FROM all_states_history WHERE state = 'NY' AND date >= '2020-10-01' AND date <= '2020-10-31';
+Action: sql_db_query -> [(0,)]
+... (전국 합계 점검 및 실행 -> [(53485,)]) ...
+Final Answer: During October 2020, there were 0 patients hospitalized in New York according to the dataset, and a total of 53,485 patients were hospitalized nationwide across all states.
+> Finished chain.
+```
+
+</details>
+
+### 실행 흐름 및 SQL
+별도 지시 없이도 **테이블 목록 → 스키마 확인 → (쿼리 점검 → 실행) × 2** (총 6번의 루프) 순서로 진행했다.
 
 ```sql
 SELECT SUM(hospitalizedIncrease) AS total_hospitalized_ny
@@ -58,21 +196,14 @@ FROM all_states_history
 WHERE state = 'NY'
   AND date >= '2020-10-01' AND date <= '2020-10-31';
 ```
+*(전국 쿼리는 여기서 `state = 'NY'` 조건만 제외)*
 
-**결과**: 뉴욕(2020년 10월) **0**, 전국 **53,485**
-
-**SQL 자체는 맞다**
-- 지정한 컬럼, 주(州), 기간 조건이 모두 질문과 일치한다.
-- `date`는 텍스트지만 `YYYY-MM-DD` 형식이라 문자 비교로도 기간이 정확히 걸러진다.
-
-**그래도 뉴욕 = 0은 믿기 어렵다**
-- 뉴욕처럼 큰 주의 한 달 신규 입원이 0명은 부자연스럽다. 에이전트도 "데이터에 보고가 없을 수 있다"고 적었지만, 더 확인하지 않고 답을 냈다.
-- `query_checker` 도구는 **문법만** 점검한다. 결과가 말이 되는지는 보지 않는다.
-
-**직접 확인하려고 작성한 SQL**
+### 결과 및 검증
+- **결과:** 뉴욕 **0**, 전국 **53,485**. SQL 문법과 날짜/주 조건은 맞았지만 뉴욕 `0`은 상식적으로 의심스럽다.
+- **쿼리 체커의 한계:** `sql_db_query_checker`는 **문법만** 점검할 뿐, 숫자의 현실성이나 결측 여부는 보지 않는다.
+- **직접 검증 쿼리:** `hospitalizedIncrease`, `hospitalizedCumulative`, `hospitalizedCurrently`를 나란히 조회해 보고 누락 여부를 확인해야 한다(단, `fillna(0)` 적재로 DB만으로는 결측과 `0`의 완전 구분이 어렵다).
 
 ```sql
--- 뉴욕 10월: 입원 관련 컬럼을 나란히 보기
 SELECT date, hospitalizedIncrease, hospitalizedCumulative, hospitalizedCurrently
 FROM all_states_history
 WHERE state = 'NY' AND date BETWEEN '2020-10-01' AND '2020-10-31'
@@ -80,46 +211,98 @@ ORDER BY date
 LIMIT 10;
 ```
 
-`hospitalizedCurrently`에만 값이 있고 나머지가 0이라면, 뉴욕은 신규·누적 입원을 보고하지 않았고 0은 '없음'이 아니라 '모름'이라는 뜻이 된다. 다만 `fillna(0)` 때문에 DB에서는 빈칸과 0을 구분할 수 없어, 확실히 하려면 원본 CSV를 봐야 한다.
-
-**프롬프트 예시에서 발견한 오류**
-
-강의 프롬프트에 들어 있던 모범 답안 예시에 틀린 부분이 있었다.
-
-| 예시 내용 | 문제 |
-| --- | --- |
-| 사망자 "합계"라고 적은 값 | 목록의 첫 번째 값일 뿐 합계가 아니다. 또 `death`는 누적값으로 보여 더하면 안 되는 컬럼이다. |
-| `SELECT TOP (10)`, `[death]` | SQL Server 문법이다. 실습 DB는 SQLite라 `LIMIT 10`을 써야 한다. |
-| 테이블명 `covidtracking` | 실제 테이블은 `all_states_history`다. |
-
-이번 실행에서는 에이전트가 이 예시를 따라 하지 않았다. 하지만 **프롬프트 속 예시가 틀리면 틀린 것을 가르치는 셈**이다.
-
-## 3. Function Calling
-
-LLM은 함수 코드를 보지 못하고 **설명서(이름, 설명, 입력값)만 보고** 어떤 함수를 부를지 고른다.
-
-| | SQL 에이전트 | Function Calling |
-| --- | --- | --- |
-| SQL은 누가 쓰나 | LLM이 자유롭게 | 함수 안에 미리 고정 |
-| 답할 수 있는 범위 | 넓음 | 좁음 (특정 주, 특정 날짜의 값) |
-| 예측 가능성 | 낮음 | 높음 |
-
-**질문과 함수 사이의 어긋남**
-
-| | 내용 |
-| --- | --- |
-| 질문 | "2021-03-05에 알래스카에 입원한 사람은 몇 명?" → 그날 **입원해 있던** 사람 수 |
-| 제공된 함수 | 그날 **새로** 입원한 사람 수 (`hospitalizedIncrease`) |
-| 질문에 더 맞는 컬럼 | `hospitalizedCurrently` (현재 입원 중). 하지만 이를 조회하는 함수가 없다. |
-
-비슷한 함수가 하나뿐이면 LLM은 그 함수를 부를 가능성이 높다. 그러면 **답은 그럴듯하지만 질문과 다른 지표**가 된다. (실제 출력은 확인하지 못했다.)
-
-- 함수 설명서 = "무엇을 할 수 있나"
-- 시맨틱 레이어 = "사람이 하는 말이 어떤 데이터와 산출식을 뜻하나" (예: '입원자 수' = `hospitalizedCurrently`, '신규 입원' = `hospitalizedIncrease`)
+- **프롬프트 예시 오류 주의:** 모범 답안 예시에 누적 컬럼(`death`) 합산 오해, SQL Server 문법(`TOP (10)`, `[death]`), 다른 테이블명(`covidtracking`)이 섞여 있었다. 틀린 예시는 잘못된 패턴을 유도할 수 있다.
+- **핵심 교훈:** 스키마는 구조만 알려줄 뿐 컬럼의 의미와 보고 한계는 알려주지 않는다. SQL을 남기게 해야 정답(Gold SQL)이나 직접 쿼리로 검증할 수 있다.
 
 ---
 
-## 실무 경험과의 연결
+## 3. Function Calling (정해진 함수만 호출)
 
-- 하이퍼라운지 BA 시절, 서비스에 표시된 지표값과 raw data로 직접 계산한 값을 대조해 불일치 원인(SQL 오류, 데이터 미수집, 연동 문제)을 추적했다. **에이전트가 만든 SQL을 검증하는 일도 같은 구조**라고 생각한다.
-- 스키마만으로는 알 수 없는 컬럼의 의미를 채우는 일은, 당시 작성한 지표 정의서와 태그 라이브러리 매핑(고객사 컬럼명 → 표준 용어)과 비슷한 성격이다.
+SQL을 자유롭게 짜게 하는 대신, **미리 만든 함수와 설명서(`tools`)를 주고 LLM이 호출할 함수·인자(`tool_calls`)만 고르게** 통제하는 방식이다.
+
+### 동작 및 비교
+1. 함수 구현 및 설명서(`name`, `description`, `parameters`) 작성
+2. **1차 호출:** LLM이 설명서를 보고 `tool_calls` 반환 → **코드가 실제 함수 실행** → 결과를 `role="tool"`로 추가
+3. **2차 호출:** 실행 결과를 바탕으로 LLM이 최종 답변 생성
+
+- **SQL 에이전트 vs Function Calling:** SQL 직접 작성(자유도 높음·예측 낮음) vs 미리 고정된 함수 호출(범위 좁음·형식 오류 적고 통제 쉬움).
+
+<details>
+<summary>Function Calling 도구 정의 및 호출 코드 보기</summary>
+
+```python
+import json
+
+tools_sql = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_hospitalized_increase_for_state_on_date",
+            "description": (
+                "Retrieves the daily increase in hospitalizations "
+                "for a specific state on a specific date."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "state_abbr": {
+                        "type": "string",
+                        "description": "The abbreviation of the state (e.g., 'NY', 'CA').",
+                    },
+                    "specific_date": {
+                        "type": "string",
+                        "description": "The specific date in 'YYYY-MM-DD' format.",
+                    },
+                },
+                "required": ["state_abbr", "specific_date"],
+            },
+        },
+    }
+]
+
+def get_hospitalized_increase_for_state_on_date(state_abbr, specific_date):
+    query = f"""
+    SELECT date, hospitalizedIncrease
+    FROM all_states_history
+    WHERE state = '{state_abbr}' AND date = '{specific_date}';
+    """
+    ...
+
+response = client.chat.completions.create(
+    model="gpt-4-1106",
+    messages=messages,
+    tools=tools_sql,
+    tool_choice="auto",
+)
+tool_calls = response.choices[0].message.tool_calls
+
+for tool_call in tool_calls:
+    args = json.loads(tool_call.function.arguments)
+    result = available_functions[tool_call.function.name](**args)
+    messages.append({
+        "role": "tool",
+        "tool_call_id": tool_call.id,
+        "name": tool_call.function.name,
+        "content": str(result),
+    })
+
+second_response = client.chat.completions.create(
+    model="gpt-4-1106",
+    messages=messages,
+)
+```
+
+</details>
+
+### 검증 관점: 지표 어긋남
+LLM은 함수 코드를 못 보고 **설명서**만 고른다. `"2021-03-05 알래스카 입원 인원"`(현재 입원 `hospitalizedCurrently`에 가까움)을 물었는데 `hospitalizedIncrease`(신규 증가) 함수만 있으면, **그럴듯하지만 질문과 다른 지표**가 나올 수 있다(실제 출력 미확인).
+
+- **함수 설명서:** 어떤 기능을 실행할 수 있는가
+- **시맨틱 레이어:** 비즈니스 용어가 어떤 데이터·산출식을 뜻하는가
+
+---
+
+## 4. 실무 경험과의 연결
+
+- 과거 BA 업무에서 화면 지표와 원본 데이터를 대조하며 원인(쿼리 로직, 데이터 미수집, 연동 이슈)을 찾던 검증 구조는 **에이전트 출력 검증과 같다**.
+- 컬럼의 실제 의미와 한계를 정리하는 시맨틱 레이어 개념은 현업의 **지표 정의서·용어 매핑·데이터 명세 관리**와 맞닿아 있다.
