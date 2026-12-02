@@ -5,11 +5,11 @@
 > - [Hugging Face Agents Course, Unit 1](https://huggingface.co/learn/agents-course/unit1/introduction)
 > - [Microsoft AI Agents for Beginners](https://github.com/microsoft/ai-agents-for-beginners) (01 Intro, 04 Tool Use, 05 Agentic RAG, 12 Context Engineering)
 
-## 핵심 요약
-
-1. **LLM**은 입력된 토큰을 보고 다음 토큰을 예측하는 일을 반복해 답을 만든다. 사실 여부를 검증하지 않기 때문에 그럴듯한 오답(Hallucination)이 나올 수 있다.
-2. **에이전트 = 두뇌(LLM) + 몸(도구) + 반복 루프.** LLM이 무엇을 할지 정하고, 프로그램이 도구를 실행해 결과를 돌려준다.
-3. **컨텍스트 엔지니어링**은 LLM이 보는 정보(책상 위 자료)를 필요한 것만 올리고, 치우고, 요약하는 일이다.
+> [!IMPORTANT]
+> ## 핵심 요약
+> 1. **LLM**은 입력된 토큰을 보고 다음 토큰을 예측하는 일을 반복해 답을 만든다. 사실 여부를 검증하지 않기 때문에 그럴듯한 오답(Hallucination)이 나올 수 있다.
+> 2. **에이전트 = 두뇌(LLM) + 몸(도구) + 반복 루프.** LLM이 무엇을 할지 정하고, 프로그램이 도구를 실행해 결과를 돌려준다.
+> 3. **컨텍스트 엔지니어링**은 LLM이 보는 정보(책상 위 자료)를 필요한 것만 올리고, 치우고, 요약하는 일이다.
 
 ---
 
